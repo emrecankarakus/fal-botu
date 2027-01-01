@@ -1,126 +1,108 @@
-from telegram import Update
-from telegram.ext import (
-    ContextTypes,
-    ConversationHandler,
-    CommandHandler,
-    MessageHandler,
-    filters
-)
+import asyncio
+import logging
+import time
+import hashlib
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from telegram.ext import ConversationHandler
 import config
-from services import gemini_service, supabase_service # YENİ: supabase_service eklendi
+from handlers.common import send_long
+from services import openai_service
 
-# Sohbet durumları için sabit tanımlıyoruz.
-AWAITING_PHOTOS = range(1)
+AWAITING_PHOTOS = 3
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+GENDERS = {"kadın": "kadın", "kadin": "kadın", "erkek": "erkek", "diğer": "diğer",
+           "diger": "diğer", "belirtmiyorum": "belirtilmemiş"}
 
-async def start_coffee_fortune(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """/kahvefali komutu ile sohbeti başlatır ve fotoğraf bekler."""
-    context.user_data['coffee_photos'] = []
+
+def log_coffee(stage, outcome, count, start):
+    # Only application-owned labels and aggregate measurements.
+    logger.info(json.dumps({"event": "coffee." + stage, "outcome": outcome,
+                           "images": count, "duration_ms": round((time.monotonic() - start) * 1000)},
+                          separators=(",", ":")))
+
+
+SIGNS = "koç boğa ikizler yengeç aslan başak terazi akrep yay oğlak kova balık".split()
+
+
+async def start_coffee_fortune(update, context):
+    context.user_data["coffee_photos"] = []
     await update.message.reply_text(config.COFFEE_FORTUNE_START)
     return AWAITING_PHOTOS
 
-async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """
-    Gelen fotoğrafları doğrular, sayar, 3'e ulaştığında Supabase'e yükler,
-    malı yorumlar ve sonucu veritabanına kaydeder.
-    """
-    user = update.effective_user
-    photo_file = await update.message.photo[-1].get_file()
-    photo_bytes = await photo_file.download_as_bytearray()
 
-    await update.message.reply_text(config.COFFEE_VALIDATION_MESSAGE)
-    is_valid_cup = await gemini_service.validate_coffee_cup_image(photo_bytes)
-
-    if not is_valid_cup:
-        await update.message.reply_text(config.COFFEE_INVALID_PHOTO_ERROR)
+async def handle_photo(update, context):
+    started = time.monotonic()
+    photos = context.user_data["coffee_photos"]
+    if not update.message.photo:
+        await update.message.reply_text(config.COFFEE_FORTUNE_INVALID_STATE)
+        return AWAITING_PHOTOS
+    choices = [p for p in update.message.photo if (p.file_size or 0) <= 3_000_000]
+    if not choices:
+        await update.message.reply_text("Fotoğraf çok büyük. Daha küçük bir fotoğraf gönder.")
+        return AWAITING_PHOTOS
+    photo = choices[-1]
+    if any(item["unique"] == photo.file_unique_id for item in photos):
+        log_coffee("collection", "duplicate", len(photos), started)
+        await update.message.reply_text("Bu fotoğrafı zaten aldım. Farklı bir açıdan gönder.")
+        return AWAITING_PHOTOS
+    photos.append({"file": photo.file_id, "unique": photo.file_unique_id})
+    log_coffee("collection", "received", len(photos), started)
+    if len(photos) < 5:
+        await update.message.reply_text(config.COFFEE_FORTUNE_PROGRESS.format(count=len(photos)))
         return AWAITING_PHOTOS
 
-    if 'coffee_photos' not in context.user_data:
-        context.user_data['coffee_photos'] = []
+    async def download(item):
+        f = await context.bot.get_file(item["file"])
+        if (f.file_size or 0) > 3_000_000:
+            raise ValueError("Fotoğraf boyutu")
+        data = bytes(await f.download_as_bytearray())
+        if not data or len(data) > 3_000_000:
+            raise ValueError("Fotoğraf boyutu")
+        return data
 
-    context.user_data['coffee_photos'].append(photo_bytes)
-    photo_count = len(context.user_data['coffee_photos'])
-
-    if photo_count < 3:
-        await update.message.reply_text(config.COFFEE_FORTUNE_PROGRESS.format(count=photo_count))
-        return AWAITING_PHOTOS
-    else:
-        # 3 fotoğraf tamamlandığında, kullanıcıya beklemesini söyle
-        await update.message.reply_text(config.COFFEE_FORTUNE_COMPLETE)
-
-        # --- YENİ ADIMLAR ---
-        # 1. Fotoğrafları Supabase'e yükle ve URL'lerini topla
-        image_urls = []
-        for photo_byte_data in context.user_data['coffee_photos']:
-            url = await supabase_service.upload_image(photo_byte_data, user.id)
-            if url:
-                image_urls.append(url)
-        
-        # Yükleme başarısız olursa kullanıcıyı bilgilendir
-        if len(image_urls) != 3:
-            await update.message.reply_text("Resimleri depolarken bir sorun oluştu, lütfen daha sonra tekrar dene.")
-            del context.user_data['coffee_photos']
-            return ConversationHandler.END
-
-        # 2. Gemini'dan fal yorumunu al
-        fortune_text = await gemini_service.get_coffee_fortune(context.user_data['coffee_photos'])
-
-        # 3. Falı ve resim URL'lerini veritabanına kaydet
-        await supabase_service.save_fortune_to_db(
-            user_id=user.id,
-            fortune_text=fortune_text,
-            image_urls=image_urls
-        )
-        # --- YENİ ADIMLAR BİTTİ ---
-
-        # Kullanıcıya fal sonucunu gönder
-        await update.message.reply_text(fortune_text)
-
-        # Geçici verileri temizle ve sohbeti sonlandır
-        del context.user_data['coffee_photos']
+    user_id = update.effective_user.id
+    await update.message.reply_text("✔️ 5 fotoğraf alındı. Fincanları kontrol ediyorum...")
+    try:
+        images = await asyncio.gather(*(download(item) for item in photos))
+    except Exception:
+        log_coffee("download", "error", len(photos), started)
+        raise
+    if len({hashlib.sha256(data).digest() for data in images}) != 5:
+        log_coffee("collection", "same_content", len(images), started)
+        await update.message.reply_text("Aynı görüntü birden fazla kez geldi. /kahvefali ile beş farklı açı gönder.")
         return ConversationHandler.END
-
-async def invalid_photo_state(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """Fotoğraf beklenirken metin gönderilirse kullanıcıyı uyarır."""
-    await update.message.reply_text(config.COFFEE_FORTUNE_INVALID_STATE)
-    return AWAITING_PHOTOS
-
-async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """Sohbeti iptal eder."""
-    if 'coffee_photos' in context.user_data:
-        del context.user_data['coffee_photos']
-    await update.message.reply_text(config.COFFEE_FORTUNE_CANCEL)
+    if not await openai_service.validate_all_images(images, user_id):
+        await update.message.reply_text("Fincan veya tabak her fotoğrafta net görünmeli. Telvenin göründüğü bir açı da ekleyip /kahvefali ile yeniden dene.")
+        return ConversationHandler.END
+    await update.message.reply_text(config.COFFEE_FORTUNE_COMPLETE)
+    try:
+        text = await openai_service.get_coffee_fortune(images)
+    except openai_service.UnclearGrounds:
+        await update.message.reply_text("Telvedeki izleri seçemedim. /kahvefali ile daha aydınlık bir yerde yeniden dene.")
+        return ConversationHandler.END
+    saved = False
+    try:
+        await asyncio.to_thread(context.storage.archive, user_id, update.update_id, text, images)
+        saved = True
+    except Exception:
+        log_coffee("archive", "error", len(images), started)
+        await update.message.reply_text("Yorumun hazır ancak geçmişe kaydedilemedi.")
+    await send_long(update.message, text)
+    log_coffee("delivery", "saved_and_sent" if saved else "sent_without_archive", len(images), started)
     return ConversationHandler.END
 
-async def timeout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Sohbet zaman aşımına uğradığında çalışır."""
-    if 'coffee_photos' in context.user_data:
-        del context.user_data['coffee_photos']
-    await context.bot.send_message(chat_id=update.effective_chat.id, text=config.COFFEE_FORTUNE_TIMEOUT)
 
-async def gunun_fali(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Günlük burç yorumu yapar."""
-    if len(context.args) != 2:
-        await update.message.reply_markdown_v2(config.GUNUN_FALI_USAGE_ERROR)
+async def gunun_fali(update, context):
+    args = [s.replace("İ", "i").lower() for s in context.args]
+    if len(args) != 2 or args[0] not in SIGNS or args[1] not in GENDERS:
+        await update.message.reply_text(config.GUNUN_FALI_USAGE_ERROR)
         return
-    burc, cinsiyet = context.args[0].lower(), context.args[1].lower()
-    prompt = f"Sen çok yetenekli, gizemli ve bilge bir falcısın. Burcu '{burc}' olan '{cinsiyet}' bir kullanıcı için, bugüne özel detaylı bir fal yorumu yap. Yorumunda aşk, para ve sağlık konularına değin. Yaklaşık 70-90 kelime uzunluğunda olsun."
-    await update.message.reply_text("🔮 Falın yıldızlarda aranıyor, lütfen bekle...")
-    fortune_text = await gemini_service.get_gemini_response(prompt)
-    await update.message.reply_text(fortune_text)
-
-
-# Kahve falı sohbet handler'ı
-coffee_conv_handler = ConversationHandler(
-    entry_points=[CommandHandler("kahvefali", start_coffee_fortune)],
-    states={
-        AWAITING_PHOTOS: [
-            MessageHandler(filters.PHOTO, handle_photo),
-            MessageHandler(filters.TEXT & ~filters.COMMAND, invalid_photo_state)
-        ]
-    },
-    fallbacks=[CommandHandler("iptal", cancel)],
-    conversation_timeout=600,
-    per_user=True,
-    per_chat=True
-)
-
+    date = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    prompt = (f"Bugün {date}. Burcu {args[0]} olan bir kullanıcı için Türkçe, kısa ve eğlenceli "
+              f"bir günlük fal yaz. Kullanıcının cinsiyet beyanı: {GENDERS[args[1]]}.")
+    await update.message.reply_text("🔮 Yıldızlar diziliyor...")
+    await send_long(update.message, await openai_service.get_openai_response(prompt))

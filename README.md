@@ -1,55 +1,26 @@
-Telegram Fal Botu
+# Falhane
 
-Bu proje, Gemini API kullanarak kişiselleştirilmiş fal yorumları sunan bir Telegram botudur.
+Telegram üzerinden günlük burç, bir veya üç kartlı tarot ve beş fotoğraflı kahve falı sunan Python 3.12 uygulaması.
 
-Proje Yapısı
+## Kullanım
 
-Kodun daha sade, okunabilir ve yönetilebilir olması için proje birkaç modüle ayrılmıştır:
+- /start ve /help menüyü gösterir.
+- /gununfali aslan erkek günlük yorum üretir.
+- /kahvefali beş farklı fotoğraf toplar. /tarot ile başka bir açılıma geçilebilir.
+- /iptal devam eden işlemi temizler.
 
-fal_botu/
-├── handlers/
-│   ├── general_handlers.py  # /start, /help gibi genel komutlar
-│   └── fortune_handlers.py  # /gununfali gibi fal komutları
-├── services/
-│   └── gemini_service.py    # Gemini API ile iletişimi yöneten servis
-├── config.py                # Tüm ayarlar, API anahtarları ve metinler
-└── main.py                  # Botu başlatan ana dosya
+Sohbet durumu, sohbet ve kullanıcı kimlikleriyle ayrılır. 10 dakika hareketsizlikte oturum geçersiz olur. Süre aşımı sonraki mesajda kontrol edilir. Sınır, sohbet ve kullanıcı başına dakikada altı yorum denemesidir.
 
+## Sürümler
 
-main.py: Botun ana giriş noktasıdır. Sadece botu başlatır ve komutları ilgili handler'lara yönlendirir.
+- `prod` Telegram'da çalışan sürümün kaynak kodunu tutar. Dağıtım ayrı bir işlemdir.
+- `dev` geliştirme, çevrimdışı testler ve görüntü işleme deneyleri içindir.
+- `main` önceki sürümü korur.
 
-config.py: Tüm konfigürasyonları (API anahtarları, model adı, sabit metinler) içerir. Ayarları değiştirmek için sadece bu dosyayı düzenlemeniz yeterlidir.
+Değişiklikleri `dev` dalında deneyin. İncelenen uygulama değişikliklerini `prod` dalına alın ve yalnızca doğrulanmış sürümü dağıtın. GitHub'a kod göndermek çalışan botu güncellemez.
 
-services/: Dış servislerle (Gemini API gibi) olan tüm iletişimi yönetir. Botun "beyni" buradadır.
+## Uygulama
 
-handlers/: Telegram'dan gelen komutları (/start, /gununfali vb.) işleyen fonksiyonları içerir.
+Telegram güncellemeleri gizli bir başlıkla doğrulanır ve FIFO kuyruğunda sırayla işlenir. AWS Lambda çalışanı oturumları DynamoDB'de, kabul edilen fotoğrafları özel S3 alanında saklar. Model çağrıları OpenAI Responses API üzerinden yapılır.
 
-Kurulum ve Çalıştırma
-
-Gerekli Kütüphaneleri Yükleyin:
-
-pip install python-telegram-bot google-generativeai
-
-
-Ortam Değişkenlerini Ayarlayın:
-Botun çalışması için API anahtarlarınızı terminal üzerinden "ortam değişkeni" olarak ayarlamanız gerekmektedir. Bu, anahtarlarınızı güvende tutar.
-
-Linux veya macOS için:
-
-export TELEGRAM_TOKEN="SENIN_TELEGRAM_TOKENIN"
-export GEMINI_API_KEY="SENIN_GEMINI_API_KEYIN"
-
-
-Windows (CMD) için:
-
-set TELEGRAM_TOKEN="SENIN_TELEGRAM_TOKENIN"
-set GEMINI_API_KEY="SENIN_GEMINI_API_KEYIN"
-
-
-Botu Çalıştırın:
-Yukarıdaki komutları girdikten sonra, aynı terminal penceresinden ana dosyayı çalıştırın:
-
-python main.py
-
-
-Botunuz artık çalışıyor olacak.
+`deploy/package.py` izin listesindeki uygulama dosyalarını ve Python bağımlılıklarını paketler. Canlı ortam ayarları, webhook yönetimi, kimlik bilgileri ve kullanıcı verileri depoda tutulmaz. Testler için `dev` dalına geçin.

@@ -3,8 +3,37 @@
 
 # Ortam değişkenleri dosyası
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.sqlite*
+*.db
+*.log
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.heic
+*.HEIC
+
+# Private operations, account-specific settings and legacy local files
+/REVIEW.md
+/OPERATIONS.local.md
+/deploy/stack.json
+/deploy/webhook.py
+/bak.py
+/services/firebase_service.py
+/services/supabase_service.py
+/services/gemini_service.py
 
 # Python cache dosyaları
 __pycache__/
 *.pyc
+
+firebase_key.json
+local-data/
+.build/
+.venv/
+*.zip
 
