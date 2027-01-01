@@ -19,6 +19,20 @@ Sohbet durumu, sohbet ve kullanıcı kimlikleriyle ayrılır. 10 dakika harekets
 
 Değişiklikleri `dev` dalında deneyin. İncelenen uygulama değişikliklerini `prod` dalına alın ve yalnızca doğrulanmış sürümü dağıtın. GitHub'a kod göndermek çalışan botu güncellemez.
 
+## Dev testleri
+
+Python 3.12 ile proje dizininde çalıştırın.
+
+```sh
+python -m pip install -r requirements.txt
+python -B tests/run_offline.py
+uv run --script experiments/vision_lab.py
+```
+
+Test çalıştırıcısı sahte anahtarlar ve geçici bir çalışma dizini kullanır. Python ağ bağlantısı girişimlerini engeller ve böyle bir girişim olursa testi başarısız sayar. Görüntü deneyi varsayılan olarak beş sentetik örnek kullanır. Çıktılar yerel `.build/vision/` dizinine yazılır.
+
+Etkileşimli deneme için yalnızca ayrı bir test botunun anahtarlarını `.env.dev` dosyasına `DEV_TELEGRAM_TOKEN` ve `DEV_OPENAI_API_KEY` olarak yazın. Bu isteğe bağlıdır ve gerçek API kullanımı ücret oluşturabilir. Çevrimdışı testlerde bu dosya gerekmez. Canlı webhook'a test güncellemesi göndermeyin.
+
 ## Uygulama
 
 Telegram güncellemeleri gizli bir başlıkla doğrulanır ve FIFO kuyruğunda sırayla işlenir. AWS Lambda çalışanı oturumları DynamoDB'de, kabul edilen fotoğrafları özel S3 alanında saklar. Model çağrıları OpenAI Responses API üzerinden yapılır.

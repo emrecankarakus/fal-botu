@@ -124,8 +124,12 @@ def build_application():
 
 
 def main():
+    if not config.TELEGRAM_TOKEN or not config.OPENAI_API_KEY:
+        raise SystemExit("Yerel bot için .env.dev gerekli. Testler için python tests/run_offline.py kullan.")
     app = build_application()
     async def check_hook(application):
+        if application.bot.username.casefold() == "falhanebot":
+            raise RuntimeError("Canlı bot dev ortamında kullanılamaz.")
         if (await application.bot.get_webhook_info()).url:
             raise RuntimeError("Canlı webhook kullanımda. Polling başlatılmadı.")
     app.post_init = check_hook

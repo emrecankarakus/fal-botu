@@ -1,15 +1,18 @@
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 import logging
 import os
-
-if not os.getenv("AWS_LAMBDA_FUNCTION_NAME") and not os.getenv("BOT_TESTING"):
-    load_dotenv()
 
 for name in ("httpx", "httpcore", "telegram", "botocore", "urllib3"):
     logging.getLogger(name).setLevel(logging.WARNING)
 
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+if os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("BOT_TESTING"):
+    TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+else:
+    # Never pick up the live .env file or inherited production API keys locally.
+    local = dotenv_values(".env.dev", interpolate=False)
+    TELEGRAM_TOKEN = local.get("DEV_TELEGRAM_TOKEN")
+    OPENAI_API_KEY = local.get("DEV_OPENAI_API_KEY")
 
 SESSION_SECONDS = 600
 SERVICE_ERROR = "Yorum servisi şu an yanıt vermiyor. Lütfen biraz sonra tekrar dene."
