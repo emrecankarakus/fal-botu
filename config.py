@@ -59,7 +59,7 @@ GUNUN_FALI_USAGE_ERROR = (
 )
 
 COFFEE_FORTUNE_START = (
-    "Fincanın içi ve telve izleri net görünsün. Beş farklı açı gönder. (0/5)\nFotoğraflar yorum için OpenAI’ye gönderilir. Geçerli fotoğraflar ve falın özel olarak saklanır. İptal için /iptal."
+    "Fincanın içi ve telve izleri net görünsün. Beş farklı açı gönder. (0/5)\nİptal için /iptal."
 )
 COFFEE_FORTUNE_PROGRESS = "{count}/5 fotoğraf tamamlandı. Lütfen sıradaki fotoğrafı gönder."
 COFFEE_FORTUNE_CANCEL = "Kahve falı isteğin iptal edildi."
