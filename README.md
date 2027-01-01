@@ -21,10 +21,12 @@ Değişiklikleri `dev` dalında deneyin. İncelenen uygulama değişikliklerini 
 
 ## Dev testleri
 
+[Hibrit görüntü deneyi ve karşılaştırma sonuçları](experiments/RESULTS.md) fincan ve tabak ayrımını, süreleri ve token kullanımını içerir.
+
 Python 3.12 ile proje dizininde çalıştırın.
 
 ```sh
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt numpy==2.2.6 opencv-python-headless==4.12.0.88
 python -B tests/run_offline.py
 uv run --script experiments/vision_lab.py
 ```

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     for name in list(os.environ):
-        if name.startswith(("AWS_", "BOT_", "OPENAI_", "TELEGRAM_", "SUPABASE_")):
+        if name.startswith(("AWS_", "BOT_", "OPENAI_", "TELEGRAM_", "SUPABASE_", "DEV_")):
             del os.environ[name]
     os.environ.update(BOT_TESTING="1", TELEGRAM_TOKEN="123456:TEST_TOKEN_ONLY",
                       OPENAI_API_KEY="not-a-key", AWS_EC2_METADATA_DISABLED="true")

@@ -12,7 +12,7 @@ else:
     # Never pick up the live .env file or inherited production API keys locally.
     local = dotenv_values(".env.dev", interpolate=False)
     TELEGRAM_TOKEN = local.get("DEV_TELEGRAM_TOKEN")
-    OPENAI_API_KEY = local.get("DEV_OPENAI_API_KEY")
+    OPENAI_API_KEY = os.getenv("DEV_OPENAI_API_KEY") or local.get("DEV_OPENAI_API_KEY")
 
 SESSION_SECONDS = 600
 SERVICE_ERROR = "Yorum servisi şu an yanıt vermiyor. Lütfen biraz sonra tekrar dene."

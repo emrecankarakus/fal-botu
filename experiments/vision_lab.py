@@ -18,33 +18,75 @@ import numpy as np
 
 
 def crop_rim(img):
-    """Find a large, coherent ellipse. Keep the full frame if there is no candidate."""
+    """Rank elliptical boundaries with interior contrast. This is not a coffee classifier."""
     h, w = img.shape[:2]
-    gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY)
-    edges = cv.Canny(cv.GaussianBlur(gray, (5, 5), 1.3), 22, 65)
-    contours, _ = cv.findContours(edges, cv.RETR_LIST, cv.CHAIN_APPROX_NONE)
+    # Bound contour search time independently of the source resolution.
+    scale = min(1., 480 / max(h, w))
+    small = cv.resize(img, None, fx=scale, fy=scale, interpolation=cv.INTER_AREA)
+    gray = cv.GaussianBlur(cv.cvtColor(small, cv.COLOR_BGR2GRAY), (5, 5), 1.)
+    height, width = gray.shape
+    edges = cv.Canny(gray, 20, 60)
+    distance = cv.distanceTransform(255 - edges, cv.DIST_L2, 3)
+    masks = [edges, cv.morphologyEx(edges, cv.MORPH_CLOSE, np.ones((3, 3), np.uint8))]
+    # A broken rim can still stand out as a light region or a dark interior.
+    for level in (55, 105, 150, 195):
+        masks.append(cv.threshold(gray, level, 255, cv.THRESH_BINARY)[1])
+    angles = np.arange(96) * (2 * np.pi / 96)
+    circle = np.array([np.cos(angles), np.sin(angles)])
     best = None
-    for c in contours:
-        if len(c) < 50 or cv.contourArea(c) < h * w * .09:
-            continue
-        (x, y), (a, b), _ = cv.fitEllipse(c)
-        if min(a,b) < .4 * min(h,w) or max(a,b) > 1.1 * max(h,w) or min(a,b)/max(a,b) < .48:
-            continue
-        fill = cv.contourArea(c) / (np.pi * a * b / 4)
-        if not .88 < fill < 1.08:
-            continue
-        score = a*b / (1 + abs(x/w - .5) + abs(y/h - .5))
-        if best is None or score > best[0]:
-            best = score, cv.boundingRect(c)
+    short = min(gray.shape)
+    for mask in masks:
+        contours, _ = cv.findContours(mask, cv.RETR_LIST, cv.CHAIN_APPROX_NONE)
+        for contour in contours:
+            if len(contour) < max(45, .48 * short):
+                continue
+            center, axes, angle = cv.fitEllipse(contour)
+            x, y = center
+            a, b = axes
+            if not (.19 * short < a <= b < short * 1.24 and a / b > .36):
+                continue
+            if not (.08 * width < x < .92 * width and .08 * height < y < .92 * height):
+                continue
+            # Check how much of the contour actually fits the proposed rim.
+            rot = cv.getRotationMatrix2D((0, 0), angle, 1.)[:, :2]
+            radii = np.array(axes) / 2
+            points = (contour[:, 0] - center) @ rot.T / radii
+            residual = abs(np.linalg.norm(points, axis=1) - 1.)
+            if np.mean(residual < .08) < .58:
+                continue
+            offsets = rot.T @ (circle * radii[:, None])
+            rx, ry = np.max(abs(offsets), axis=1)
+            if rx > min(x, width - x) * 1.25 or ry > min(y, height - y) * 1.25:
+                continue
+            ix, iy = np.rint(offsets + np.array(center)[:, None]).astype(int)
+            support = distance[iy.clip(0, height - 1), ix.clip(0, width - 1)] < max(2., .02*b)
+            coverage = support.mean()
+            if coverage < .76 or np.any(support.reshape(4, -1).sum(axis=1) < 5):
+                continue
+            # Ignore a plain disk with a bright outline but no internal structure.
+            inner = np.vstack([offsets.T * factor for factor in (.18, .38, .58, .76)])
+            px, py = np.rint(inner + center).astype(int).T
+            values = gray[py.clip(0, height-1), px.clip(0, width-1)]
+            spread = np.ptp(np.percentile(values, [5, 95]))
+            # A very dark oblique ellipse is often the saucer under the cup.
+            if spread < 18 or np.min(values) > 165 or (a/b < .52 and (values < 100).mean() > .9):
+                continue
+            score = (coverage ** 2 * a * np.sqrt(a/b) * min(1., spread / 55)
+                     / (1 + abs(x/width - .5) + abs(y/height - .5)))
+            if best is None or score > best[0]:
+                best = score, x, y, rx, ry
     if best is None:
         return img, False
-    x, y, cw, ch = best[1]
-    pad = round(.08 * max(cw, ch))
-    return img[max(0, y-pad):y+ch+pad, max(0, x-pad):x+cw+pad], True
+    _, x, y, rx, ry = best
+    pad = .19 * max(rx, ry)
+    left, top = max(0, int((x-rx-pad)/scale)), max(0, int((y-ry-pad)/scale))
+    right, bottom = int((x+rx+pad)/scale)+1, int((y+ry+pad)/scale)+1
+    return img[top:bottom, left:right], True
 
 
 def variants(img):
-    if img is None or min(img.shape[:2]) < 64:
+    if (not isinstance(img, np.ndarray) or img.dtype != np.uint8 or img.ndim != 3
+            or img.shape[2] != 3 or min(img.shape[:2]) < 64 or max(img.shape[:2]) > 8*min(img.shape[:2])):
         raise ValueError("Görüntü okunamadı veya çok küçük.")
     if max(img.shape[:2]) > 960:
         ratio = 960 / max(img.shape[:2])
